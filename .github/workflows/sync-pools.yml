@@ -1,0 +1,64 @@
+name: Sync Singapore Pools data
+
+on:
+  schedule:
+    - cron: '17 10 * * *'
+      timezone: Asia/Singapore
+    - cron: '5 20 * * *'
+      timezone: Asia/Singapore
+    - cron: '5 22 * * *'
+      timezone: Asia/Singapore
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: upcoming refreshes the next-draw file. results fetches only a draw that is due. seed loads all three current result pages once.
+        type: choice
+        options:
+          - upcoming
+          - results
+          - seed
+        default: upcoming
+
+concurrency:
+  group: sync-pools
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Choose mode
+        id: mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "17 10 * * *" ]; then
+            echo "mode=upcoming" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=results" >> "$GITHUB_OUTPUT"
+          fi
+
+      - run: npx tsx scripts/sync-pools.ts ${{ steps.mode.outputs.mode }}
+
+      - name: Commit data files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/upcoming.json data/results.json
+          if git diff --cached --quiet; then
+            echo "No data change to commit."
+            exit 0
+          fi
+          git commit -m "Update pools data"
+          git push
