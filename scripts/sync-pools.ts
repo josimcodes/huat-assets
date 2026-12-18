@@ -109,7 +109,7 @@ async function buildUpcoming(): Promise<UpcomingDraw[]> {
       draws.push({
         game: 'toto',
         date: next.date,
-        remindAt: remindAtFor(next.date, isLateToto(next.date)),
+        drawAt: drawAtFor('toto', next.date, next.time),
         jackpot: next.jackpot,
         source: 'toto_next_draw_estimate',
       });
@@ -122,7 +122,7 @@ async function buildUpcoming(): Promise<UpcomingDraw[]> {
   if (!draws.some((draw) => draw.game === 'toto')) {
     const date = upcomingDrawDates('toto', 1, now)[0];
     if (date) {
-      draws.push({ game: 'toto', date, remindAt: remindAtFor(date, false), source: 'calendar' });
+      draws.push({ game: 'toto', date, drawAt: drawAtFor('toto', date), source: 'calendar' });
       console.log(`Toto next draw ${date} from the regular calendar`);
     }
   }
@@ -130,7 +130,19 @@ async function buildUpcoming(): Promise<UpcomingDraw[]> {
   for (const game of ['4d', 'sweep'] as const) {
     const date = upcomingDrawDates(game, 1, now)[0];
     if (!date) continue;
-    draws.push({ game, date, remindAt: remindAtFor(date, false), source: 'calendar' });
+    draws.push({ game, date, drawAt: drawAtFor(game, date), source: 'calendar' });
+  }
+
+  const saved = await readJson<ResultsFile>(RESULTS_PATH, { updated: '', draws: [] });
+  const previous = await readJson<UpcomingFile>(UPCOMING_PATH, { updated: '', draws: [] });
+  const have = new Set(saved.draws.map((draw) => `${draw.game}:${draw.date}`));
+  const today = formatIso(now);
+  const yesterday = dayOffset(today, -1);
+  for (const old of previous.draws) {
+    if (old.date !== today && old.date !== yesterday) continue;
+    if (have.has(`${old.game}:${old.date}`)) continue;
+    if (draws.some((draw) => draw.game === old.game && draw.date === old.date)) continue;
+    draws.push(old);
   }
 
   return draws;
@@ -175,9 +187,11 @@ async function syncResults(): Promise<void> {
   const upcoming = await readJson<UpcomingFile>(UPCOMING_PATH, { updated: '', draws: [] });
   const results = await readJson<ResultsFile>(RESULTS_PATH, { updated: '', draws: [] });
   const today = formatIso(sgtNow());
+  const yesterday = dayOffset(today, -1);
   const have = new Set(results.draws.map((draw) => `${draw.game}:${draw.date}`));
   const due = upcoming.draws.filter((draw) => {
-    return draw.date === today && new Date(draw.remindAt).getTime() <= Date.now() && !have.has(`${draw.game}:${draw.date}`);
+    const ready = new Date(draw.drawAt).getTime() + 5 * 60_000;
+    return (draw.date === today || draw.date === yesterday) && ready <= Date.now() && !have.has(`${draw.game}:${draw.date}`);
   });
 
   if (!due.length) {
