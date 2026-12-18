@@ -23,10 +23,24 @@ const HEADERS = {
 type UpcomingDraw = {
   game: Game;
   date: string;
-  remindAt: string;
+  drawAt: string;
   jackpot?: string;
   source: 'toto_next_draw_estimate' | 'calendar';
 };
+
+function drawAtFor(game: Game, date: string, time?: string | null): string {
+  if (time) return `${date}T${time}+08:00`;
+  if (game === 'sweep') return `${date}T18:00:00+08:00`;
+  if (game === 'toto' && isLateToto(date)) return `${date}T21:30:00+08:00`;
+  return `${date}T18:30:00+08:00`;
+}
+
+function dayOffset(iso: string, days: number): string {
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year, (month ?? 1) - 1, day ?? 1));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 type UpcomingFile = {
   updated: string;
